@@ -21,12 +21,6 @@
   <!-- / Fathom -->
   <!-- <script src="https://unpkg.com/hyperscript.org@0.9.3"></script> -->
   <script type="text/hyperscript">
-      behavior Pixel -- When a pixel is clicked, it gets selected.
-        on click
-          remove .border-2 .border-dark .rounded .border from .border 
-          add .border-2 .border-dark .rounded .border to me.children 
-        end
-      end
       behavior Color(c) -- When a color is clicked, it updates the selected pixel.
         on click
           remove .color-0 .color-1 .color-2 .color-3 .color-4 .color-5 .color-6 .color-7 .color-8 .color-9 .color-10 from .border
@@ -55,9 +49,19 @@
       end
     </script>
   <style>
+    :root {
+      --px: 16px;
+      --pad: 0.5px;
+    }
+
     body {
       font-family: 'VT323', monospace;
       font-size: 1em;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
     }
 
     h1 {
@@ -72,8 +76,86 @@
       opacity: 0.75;
     }
 
+    #grid-area {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .days {
+      flex: none;
+      margin-right: 3px;
+    }
+
     .days>span {
-      height: 1.636em;
+      height: var(--px);
+      line-height: var(--px);
+      font-size: min(1em, calc(var(--px) * 0.7));
+    }
+
+    .month-title {
+      flex: none;
+      height: 1.5em;
+      line-height: 1.5em;
+    }
+
+    /* while a cell is selected, fade all labels; the highlighted
+       row/column label stays black and scales up, rendering over
+       its neighbors without shifting the layout */
+    .has-selection .days>span,
+    .has-selection .month-title {
+      color: rgba(0, 0, 0, 0.3);
+    }
+
+    .days>span.hl,
+    .month-title.hl {
+      position: relative;
+      z-index: 1;
+      color: #000;
+      transform: scale(1.4);
+    }
+
+    #pixels {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    /* each cell is --px square; the color only fills the content box,
+       leaving a --pad ring of background as the visual "gap" — so the
+       whole cell, including the gap, stays clickable */
+    .pixel {
+      display: block;
+      width: var(--px);
+      height: var(--px);
+      padding: var(--pad);
+      background-clip: content-box;
+      border-radius: 12%;
+    }
+
+    .pixel.row-hl,
+    .pixel.col-hl {
+      box-shadow: inset 0 0 0 100px rgba(0, 0, 0, 0.1);
+    }
+
+    .pixel.precision {
+      outline: 1px dashed rgba(0, 0, 0, 0.6);
+      outline-offset: 1px;
+    }
+
+    body.precision-drag {
+      cursor: grabbing;
+    }
+
+    #help-button {
+      position: fixed;
+      top: 0.5em;
+      right: 0.75em;
+      z-index: 1050;
     }
 
     .bg-blend-multiply {
@@ -156,6 +238,8 @@
 </head>
 
 <body>
+  <button id="help-button" class="btn primary"
+    _="on click call bootstrap.Modal.getOrCreateInstance(#help-modal).show()">?</button>
   <h1 class="text-center my-4">Year In Pixels</h1>
   <div class="d-flex flex-row align-items-center justify-content-center gap-3">
     <button class="btn primary" _="install Year(d: -1)" class="clickable">⇠</button>
@@ -206,15 +290,17 @@
 
     <button class="btn primary" _="install Category(d: 1)" class="clickable">⇢</button>
   </div>
-  <div id="wrapper" class="d-flex justify-content-center">
-    <div class="d-flex flex-column pt-4 pb-1 text-center justify-content-between days">
-      <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span>
-      <span>8</span><span>9</span><span>10</span><span>11</span><span>12</span><span>13</span><span>14</span>
-      <span>15</span><span>16</span><span>17</span><span>18</span><span>19</span><span>20</span><span>21</span>
-      <span>22</span><span>23</span><span>24</span><span>25</span><span>26</span><span>27</span><span>28</span>
-      <span>29</span><span>30</span><span>31</span>
+  <div id="grid-area">
+    <div id="wrapper" class="d-flex justify-content-center">
+      <div class="d-flex flex-column text-center days">
+        <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span>
+        <span>8</span><span>9</span><span>10</span><span>11</span><span>12</span><span>13</span><span>14</span>
+        <span>15</span><span>16</span><span>17</span><span>18</span><span>19</span><span>20</span><span>21</span>
+        <span>22</span><span>23</span><span>24</span><span>25</span><span>26</span><span>27</span><span>28</span>
+        <span>29</span><span>30</span><span>31</span>
+      </div>
+      <div id="pixels" class="d-flex"></div>
     </div>
-    <div id="pixels" class="d-flex"></div>
   </div>
   <div class="d-flex justify-content-center py-4">
     <div _="install Color(c: 1)" class="clickable"><i class="icon icon-2xl color-1"></i></div>
@@ -236,8 +322,52 @@
       _="on click js return localStorage.getItem('pixels') end get prompt('You can copy the following text and import it on another device.', it)">Export</a>
     <a class="text-muted clickable"
       _="on click get confirm('Are you sure you want to clear your data?') js(it) if(it) { localStorage.removeItem('pixels'); location.reload(); } end">Clear</a>
-    <a class="text-muted clickable"
-      _="on click alert('Keep track of whatever you want in a year using pixels! Data is stored on your device, and can be imported and exported. Created by Jonathan Peacher.')">About</a>
+    <a class="text-muted clickable" _="on click call bootstrap.Modal.getOrCreateInstance(#help-modal).show()">About</a>
+  </div>
+  <div id="help-modal" class="modal fade" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title">Year In Pixels &mdash; Help</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p>
+            <strong>What is this?</strong><br>
+            Year In Pixels is a habit tracker. Every pixel stands for one day of the
+            year: columns are months, rows are days. Pick a color from the palette
+            below and paint your day &mdash; track your mood, exercise, reading, or
+            anything else. Use the arrows next to the category name (and the Edit
+            button) to track several habits side by side.
+          </p>
+          <p>
+            <strong>Selecting pixels</strong><br>
+            Tap or click a pixel to select it, then choose a color. For pinpoint
+            accuracy on the dense grid, <em>press and hold</em> a pixel, then drag:
+            the selection follows your finger or cursor at a fraction of the speed,
+            so you can nudge it cell by cell.
+          </p>
+          <p>
+            <strong>Years</strong><br>
+            The &#x21E0; and &#x21E2; arrows next to the year switch between years.
+            Moving past the latest year simply starts a fresh, empty one. Every
+            year keeps its own pixels and categories.
+          </p>
+          <p>
+            <strong>Your data</strong><br>
+            All data is stored on this device only. Use <em>Export</em> at the bottom
+            to copy your data as text (e.g. to move it to another device),
+            <em>Import</em> to paste it back, and <em>Clear</em> to wipe everything.
+          </p>
+          <p class="text-muted mb-0">
+            Created by
+            <a href="https://www.djpeacher.com" target="_blank">Jonathan Peacher</a>
+            and
+            <a href="https://www.hierwonisch.at" target="_blank">Jakob Wonisch</a>.
+          </p>
+        </div>
+      </div>
+    </div>
   </div>
   <div class="d-flex justify-content-center justify-content-evenly mx-auto mb-5">
     <p>
